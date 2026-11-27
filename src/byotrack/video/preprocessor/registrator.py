@@ -77,7 +77,7 @@ class Registrator(preprocessor.VideoPreprocessor):
         self.padding_mode = padding_mode
 
     @override
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:
+    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> Registrator:
         """Initialize the preprocessor for the given video.
 
         This will take the first frame as reference if ``self.reference_frame`` is None, and raise if
@@ -89,6 +89,8 @@ class Registrator(preprocessor.VideoPreprocessor):
             frame_ids (list[int]): Optional indices of the frames in the video. Unused.
                 Default: None
 
+        Returns:
+            Registrator: self.
         """
         super().initialize(video)
 
@@ -96,6 +98,8 @@ class Registrator(preprocessor.VideoPreprocessor):
             self.reference_frame = video[0]
 
         self.reference_frame[..., self.reference_channel]  # Check that reference_channel is valid
+
+        return self
 
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:

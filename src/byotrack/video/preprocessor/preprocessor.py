@@ -42,7 +42,11 @@ class VideoPreprocessor(ABC):
     def dtype(self) -> np.dtype:  # noqa: D102
         return self._dtype
 
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:  # noqa: ARG002
+    def initialize(
+        self,
+        video: Sequence[np.ndarray] | np.ndarray,
+        frame_ids: list[int] | None = None,  # noqa: ARG002
+    ) -> VideoPreprocessor:
         """Initialize the preprocessor for the given video.
 
         The default implementation preserve the video `shape` and `dtype`.
@@ -54,12 +58,16 @@ class VideoPreprocessor(ABC):
             frame_ids (list[int]): Optional indices of the frames in the video.
                 Default: None (default to [0, ...,T-1])
 
+        Returns:
+            VideoPreprocessor: self.
         """
         self._shape = byotrack.video.video_shape(video)[1:]
         self._dtype = byotrack.video.video_dtype(video)
 
         if np.prod(self._shape) == 0:
             raise ValueError("No pixel found in the video.")
+
+        return self
 
     @abstractmethod
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:

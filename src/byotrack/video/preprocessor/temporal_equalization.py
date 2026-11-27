@@ -62,7 +62,9 @@ class TemporalEqualizer(preprocessor.VideoPreprocessor):
         self._ratios: np.ndarray = np.zeros((0, 1), dtype=np.float32)
 
     @override
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:
+    def initialize(
+        self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None
+    ) -> TemporalEqualizer:
         """Initialize the preprocessor for the given video.
 
         Reads the frame every `frame_step` and compute their `quantile`.
@@ -73,6 +75,9 @@ class TemporalEqualizer(preprocessor.VideoPreprocessor):
                 Sequence of T frames (array). Each array is expected to have a shape ([D, ]H, W, C).
             frame_ids (list[int]): Optional indices of the frames in the video.
                 Default: None (default to [0, ...,T-1])
+
+        Returns:
+            TemporalEqualizer: self.
         """
         super().initialize(video)
         frame_ids = frame_ids or list(range(len(video)))
@@ -91,6 +96,8 @@ class TemporalEqualizer(preprocessor.VideoPreprocessor):
             torch.tensor(frame_ids, dtype=torch.float32)[:: self.frame_step], torch.from_numpy(self._quantiles)
         )
         self._ratios = self.tps.transform(torch.arange(0, max(frame_ids) + 1, dtype=torch.float32)).numpy()
+
+        return self
 
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:

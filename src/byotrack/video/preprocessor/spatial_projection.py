@@ -63,7 +63,9 @@ class SpatialProjection(preprocessor.VideoPreprocessor):
         self.selected = selected
 
     @override
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:
+    def initialize(
+        self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None
+    ) -> SpatialProjection:
         """Initialize the preprocessor for the given video.
 
         This will set the `shape` attribute correctly, or raise if not 3D.
@@ -74,6 +76,8 @@ class SpatialProjection(preprocessor.VideoPreprocessor):
             frame_ids (list[int]): Optional indices of the frames in the video. Unused.
                 Default: None
 
+        Returns:
+            SpatialProjection: self.
         """
         super().initialize(video)
 
@@ -85,6 +89,8 @@ class SpatialProjection(preprocessor.VideoPreprocessor):
             raise IndexError(f"index {self.selected} is out of bounds for axis {self.axis + 1} with size {shape}.")
 
         self._shape = tuple(s for axis, s in enumerate(self.shape) if axis != self.axis)
+
+        return self
 
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:

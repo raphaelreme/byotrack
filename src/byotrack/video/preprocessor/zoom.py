@@ -77,7 +77,7 @@ class Zoom(preprocessor.VideoPreprocessor):
         self.anti_aliasing_sigma = tuple(max(0, (1 / zoom - 1) / 2) for zoom in self.zoom)
 
     @override
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:
+    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> Zoom:
         """Initialize the preprocessor for the given video.
 
         This will update the `shape` attribute to reflect the output shape after zooming.
@@ -88,6 +88,8 @@ class Zoom(preprocessor.VideoPreprocessor):
             frame_ids (list[int]): Optional indices of the frames in the video. Unused.
                 Default: None
 
+        Returns:
+            Zoom: self.
         """
         super().initialize(video)
 
@@ -103,6 +105,8 @@ class Zoom(preprocessor.VideoPreprocessor):
             *(round(shape * zoom) for shape, zoom in zip(input_shape, self.zoom, strict=True)),
             channel,
         )
+
+        return self
 
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:
@@ -157,7 +161,9 @@ class LocalMeanDownscaler(preprocessor.VideoPreprocessor):
         self.downscale = downscale
 
     @override
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:
+    def initialize(
+        self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None
+    ) -> LocalMeanDownscaler:
         """Initialize the preprocessor for the given video.
 
         This will update the `shape` attribute to reflect the output shape after downscaling.
@@ -168,6 +174,8 @@ class LocalMeanDownscaler(preprocessor.VideoPreprocessor):
             frame_ids (list[int]): Optional indices of the frames in the video. Unused.
                 Default: None
 
+        Returns:
+            LocalMeanDownscaler: self.
         """
         super().initialize(video)
         self._dtype = np.dtype(np.float32)  # `downscale_local_mean` always returns a floating dtype
@@ -184,6 +192,8 @@ class LocalMeanDownscaler(preprocessor.VideoPreprocessor):
             *(math.ceil(shape / downscale) for shape, downscale in zip(input_shape, self.downscale, strict=True)),
             channel,
         )
+
+        return self
 
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:

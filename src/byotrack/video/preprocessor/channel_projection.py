@@ -40,7 +40,9 @@ class ChannelProjection(preprocessor.VideoPreprocessor):
         self.selected = selected
 
     @override
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:
+    def initialize(
+        self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None
+    ) -> ChannelProjection:
         """Initialize the preprocessor for the given video.
 
         This will reduce the channel in the `shape` attribute.
@@ -51,6 +53,8 @@ class ChannelProjection(preprocessor.VideoPreprocessor):
             frame_ids (list[int]): Optional indices of the frames in the video. Unused.
                 Default: None
 
+        Returns:
+            ChannelProjection: self.
         """
         super().initialize(video)
 
@@ -59,6 +63,8 @@ class ChannelProjection(preprocessor.VideoPreprocessor):
             raise IndexError(f"index {self.selected} is out of bounds for channel axis with size {shape}.")
 
         self._shape = (*self.shape[:-1], 1)  # Reduce the channel axis
+
+        return self
 
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:

@@ -29,7 +29,7 @@ class FrameSlicer(preprocessor.VideoPreprocessor):
         self.slices = slices
 
     @override
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:
+    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> FrameSlicer:
         """Initialize the preprocessor for the given video.
 
         This will update the `shape` attribute to reflect the output shape after slicing.
@@ -40,6 +40,8 @@ class FrameSlicer(preprocessor.VideoPreprocessor):
             frame_ids (list[int]): Optional indices of the frames in the video. Unused.
                 Default: None
 
+        Returns:
+            FrameSlicer: self.
         """
         super().initialize(video)
 
@@ -53,6 +55,8 @@ class FrameSlicer(preprocessor.VideoPreprocessor):
 
         if np.prod(self._shape) == 0:
             raise ValueError("Slice is empty.")
+
+        return self
 
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:

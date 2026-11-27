@@ -65,7 +65,9 @@ class IntensityNormalizer(preprocessor.VideoPreprocessor):
         self.compute_stats_on = compute_stats_on
 
     @override
-    def initialize(self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None) -> None:
+    def initialize(
+        self, video: Sequence[np.ndarray] | np.ndarray, frame_ids: list[int] | None = None
+    ) -> IntensityNormalizer:
         """Initialize the preprocessor for the given video.
 
         It computes `mini` and `maxi` values based on the first frames of the video.
@@ -76,6 +78,8 @@ class IntensityNormalizer(preprocessor.VideoPreprocessor):
             frame_ids (list[int]): Optional indices of the frames in the video. Unused.
                 Default: None
 
+        Returns:
+            IntensityNormalizer: self.
         """
         super().initialize(video)
 
@@ -91,6 +95,8 @@ class IntensityNormalizer(preprocessor.VideoPreprocessor):
         if self.smooth_clip > 0:
             ratio = frames.max(axis=axis).astype(np.float32, copy=False) / (self.maxi + (self.maxi == 0))
             self.max = 1 + 0.5 * np.log(np.maximum(1, 1 + (ratio - 1) / 0.5))
+
+        return self
 
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:
