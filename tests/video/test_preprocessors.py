@@ -9,6 +9,7 @@ import scipy.ndimage as ndi
 
 import byotrack
 from byotrack.video.preprocessor.channel_projection import ChannelProjection
+from byotrack.video.preprocessor.dtype import ToDtype, ToFloat32, ToUint8, ToUint16
 from byotrack.video.preprocessor.normalizer import IntensityNormalizer
 from byotrack.video.preprocessor.preprocessor import VideoPreprocessor
 from byotrack.video.preprocessor.registrator import Registrator
@@ -977,3 +978,132 @@ def test_temporal_smoothing_does_not_mutate_original_video():
 
     # The preprocessor clears the temporal slice on its own copy, not on the user's video.
     assert len(sub) == 10
+
+
+## Dtype conversion (ToDtype / ToUint8 / ToUint16 / ToFloat32)
+
+
+def test_todtype_float_unit_to_uint8_scales_and_rounds():
+    frame = np.array([0.0, 0.25, 0.5, 1.0], dtype=np.float32).reshape(1, 4, 1)
+    out = ToUint8().preprocess_frame(frame)
+
+    assert out.dtype == np.uint8
+    # 0.25*255=63.75~=64, 0.5*255=127.5~=128 (round half to even), 1.0*255=255
+    assert np.array_equal(out, np.array([0, 64, 128, 255], dtype=np.uint8).reshape(1, 4, 1))
+
+
+def test_todtype_uint8_to_float32_divides_by_max():
+    frame = np.array([0, 128, 255], dtype=np.uint8).reshape(1, 3, 1)
+    out = ToFloat32().preprocess_frame(frame)
+
+    assert out.dtype == np.float32
+    assert np.allclose(out, np.array([0.0, 128 / 255, 1.0], dtype=np.float32).reshape(1, 3, 1))
+
+
+def test_todtype_uint16_to_uint8_rescales_through_unit():
+    frame = np.array([0, 32768, 65535], dtype=np.uint16).reshape(1, 3, 1)
+    out = ToUint8().preprocess_frame(frame)
+
+    assert out.dtype == np.uint8
+    # 0 => 0, 32768/65535~=0.50001 => 128, 65535 => 255
+    assert np.array_equal(out, np.array([0, 128, 255], dtype=np.uint8).reshape(1, 3, 1))
+
+
+def test_todtype_roundtrip_uint8_is_lossy_but_close():
+    rng = np.random.default_rng(0)
+    frame = rng.random((4, 5, 1)).astype(np.float32)
+
+    quantized = ToUint8().preprocess_frame(frame)
+    restored = ToFloat32().preprocess_frame(quantized)
+
+    assert quantized.dtype == np.uint8
+    assert restored.dtype == np.float32
+    assert np.abs(restored - frame).max() <= 1 / 255  # bounded by the quantization step
+
+
+def test_todtype_float_to_float_is_not_rescaled():
+    # A non-normalized float must stay untouched when the target is also a float.
+    frame = np.array([0.0, 2.5, 100.0], dtype=np.float64).reshape(1, 3, 1)
+    out = ToFloat32().preprocess_frame(frame)
+
+    assert out.dtype == np.float32
+    assert np.allclose(out, frame.astype(np.float32))
+
+
+def test_todtype_scale_false_is_raw_cast():
+    frame = np.array([0.0, 1.0, 2.0, 200.9], dtype=np.float32).reshape(1, 4, 1)
+    out = ToDtype(np.uint8, scale=False).preprocess_frame(frame)
+
+    assert np.array_equal(out, np.array([0, 1, 2, 200], dtype=np.uint8).reshape(1, 4, 1))  # truncated
+
+
+def test_todtype_clips_out_of_range_floats_without_overflow():
+    frame = np.array([-0.5, 0.0, 1.0, 1.5], dtype=np.float32).reshape(1, 4, 1)
+    out = ToUint8().preprocess_frame(frame)
+
+    assert np.array_equal(out, np.array([0, 0, 255, 255], dtype=np.uint8).reshape(1, 4, 1))
+
+
+def test_todtype_source_range_rescales_floats():
+    frame = np.array([2000.0, 3500.0, 5000.0], dtype=np.float32).reshape(1, 3, 1)
+    out = ToUint8(source_range=(2000.0, 5000.0)).preprocess_frame(frame)
+
+    # (x - 2000) / 3000 -> [0, 0.5, 1] -> [0, 128, 255]
+    assert np.array_equal(out, np.array([0, 128, 255], dtype=np.uint8).reshape(1, 3, 1))
+
+
+def test_todtype_noop_when_dtype_already_matches():
+    frame = np.zeros((3, 4, 1), dtype=np.uint8)
+    out = ToUint8().preprocess_frame(frame)
+
+    assert (out == frame).all()  # same object, no copy
+
+
+@pytest.mark.parametrize("dtype", [np.bool_, np.complex64])
+def test_todtype_invalid_dtype_raises(dtype):
+    with pytest.raises(ValueError, match="integer or floating"):
+        ToDtype(dtype)
+
+
+def test_todtype_in_video_pipeline_uint8_roundtrip():
+    rng = np.random.default_rng(0)
+    data = rng.random((5, 8, 10, 1)).astype(np.float32)  # already in [0, 1)
+
+    video = byotrack.Video(data).add_preprocessor(ToUint8())
+    assert video.dtype == np.uint8
+
+    video.add_preprocessor(ToFloat32())
+    assert video.dtype == np.float32
+
+    for i in range(len(data)):
+        assert np.abs(video[i] - data[i]).max() <= 1 / 255
+
+
+def test_todtype_preprocess_video_ndarray_vs_list(video_2d: np.ndarray):
+    proc = ToDtype(np.float32)
+    out_array = proc.preprocess_video(video_2d)
+
+    frames = [video_2d[i] for i in range(len(video_2d))]
+    out_list = proc.preprocess_video(frames)
+
+    assert out_array.shape == out_list.shape
+    assert np.array_equal(out_array, out_list)
+
+
+def test_todtype_dtype_and_shape_attributes(video_2d: np.ndarray, video_3d: np.ndarray):
+    for video in [video_2d, video_3d, video_2d.astype(np.float32), video_3d.astype(np.float64)]:
+        proc = ToDtype(np.float32)
+        proc.initialize(video)
+        out_frame = proc.preprocess_frame(video[0])
+        out_video = proc.preprocess_video(video)
+
+        assert out_frame.dtype == out_video.dtype == proc.dtype == np.float32
+        assert out_frame.shape == proc.shape == video.shape[1:]
+        assert out_video.shape == video.shape
+
+
+def test_todtype_aliases_set_expected_dtype(video_2d: np.ndarray):
+    for proc, expected in [(ToUint8(), np.uint8), (ToUint16(), np.uint16), (ToFloat32(), np.float32)]:
+        proc.initialize(video_2d)
+        assert proc.dtype == expected
+        assert proc.preprocess_frame(video_2d[0]).dtype == expected

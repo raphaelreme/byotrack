@@ -6,6 +6,7 @@ Multiple preprocessors can be added to the video to modify (crop, normalize, reg
 
 from byotrack.video.caching import Caching, DiskCaching, RAMCaching
 from byotrack.video.preprocessor.channel_projection import ChannelProjection
+from byotrack.video.preprocessor.dtype import ToDtype, ToFloat32, ToUint8, ToUint16
 from byotrack.video.preprocessor.normalizer import IntensityNormalizer
 from byotrack.video.preprocessor.preprocessor import VideoPreprocessor
 from byotrack.video.preprocessor.registrator import Registrator
@@ -32,6 +33,10 @@ __all__ = [
     "TemporalEqualizer",
     "TemporalGaussianSmoothing",
     "TiffVideoReader",
+    "ToDtype",
+    "ToFloat32",
+    "ToUint8",
+    "ToUint16",
     "Video",
     "VideoPreprocessor",
     "VideoReader",
