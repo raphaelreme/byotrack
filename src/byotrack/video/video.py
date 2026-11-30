@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, overload
 import numpy as np
 
 from byotrack.video import ChannelProjection, FrameSlicer, IntensityNormalizer, SpatialProjection, Zoom
+from byotrack.video.caching import Caching
 from byotrack.video.reader import ArrayVideoReader, VideoReader, slice_length
 
 if TYPE_CHECKING:
@@ -376,8 +377,37 @@ class Video(Sequence[np.ndarray]):
 
         return self.rescale(scale_factors, order=order, mode=mode, cval=cval, anti_aliasing=anti_aliasing)
 
-    def _preprocess(self, frame: np.ndarray, frame_id: int) -> np.ndarray:
-        for preprocessor in self._preprocessors:
+    def _read_raw(self, frame_id: int) -> np.ndarray:
+        """Read the raw frame `frame_id` from the underlying reader (no preprocessing)."""
+        if frame_id == self.reader.frame_id:
+            pass  # Skip expensive seek
+        if frame_id == self.reader.frame_id + 1:
+            if not self.reader.grab():  # Much faster for cv2: Allows a fast frame by frame reading
+                raise RuntimeError(f"Unable to grab frame {frame_id}")
+        else:
+            try:
+                self.reader.seek(frame_id)
+            except EOFError:
+                raise RuntimeError(f"Unable to seek frame {frame_id}") from None
+
+        return self.reader.retrieve()
+
+    def _read_and_preprocess_frame(self, frame_id: int) -> np.ndarray:
+        """Read and preprocess the frame at the reader-absolute `frame_id`.
+
+        Note: To handle caching, it first scans the preprocessors for the most-downstream `Caching`
+              preprocessor that already holds `frame_id`. In such case, it starts from its cached value
+              (skipping the raw frame reading and every preprocessor before it) and apply only the
+              remaining preprocessors.
+        """
+        start = 0
+        cache: Caching | None = None
+        for i, preprocessor in enumerate(self._preprocessors):
+            if isinstance(preprocessor, Caching) and frame_id in preprocessor:
+                start, cache = i + 1, preprocessor  # Keep the most-downstream cache for frame_id
+
+        frame = self._read_raw(frame_id) if cache is None else cache.get(frame_id)
+        for preprocessor in self._preprocessors[start:]:
             frame = preprocessor.preprocess_frame(frame, frame_id)
 
         return frame
@@ -416,7 +446,7 @@ class Video(Sequence[np.ndarray]):
     @overload
     def __getitem__(self, slices: tuple[slice | int | EllipsisType, ...] | EllipsisType) -> Video: ...
 
-    def __getitem__(self, key):  # noqa: C901, PLR0912
+    def __getitem__(self, key):  # noqa: C901
         """Indexing and slicing operations.
 
         When indexed, it returns the ith frame in the slice.
@@ -440,18 +470,7 @@ class Video(Sequence[np.ndarray]):
 
             frame_id = start + key * step
 
-            if frame_id == self.reader.frame_id:
-                pass  # Skip expensive seek
-            if frame_id == self.reader.frame_id + 1:
-                if not self.reader.grab():  # Much faster for cv2: Allows a fast frame by frame reading
-                    raise RuntimeError(f"Unable to grab frame {frame_id}")
-            else:
-                try:
-                    self.reader.seek(frame_id)
-                except EOFError:
-                    raise RuntimeError(f"Unable to seek frame {frame_id}") from None
-
-            return self._preprocess(self.reader.retrieve(), frame_id)
+            return self._read_and_preprocess_frame(frame_id)
 
         if key is Ellipsis:  # Handle video[...] => returns a shallow copy
             return self._copy()

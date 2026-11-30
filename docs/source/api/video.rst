@@ -34,3 +34,9 @@ Video Preprocessors
 .. automodule:: byotrack.video.preprocessor.temporal_smoothing
 
 .. automodule:: byotrack.video.preprocessor.zoom
+
+
+Video Caching
+-------------
+
+.. automodule:: byotrack.video.caching

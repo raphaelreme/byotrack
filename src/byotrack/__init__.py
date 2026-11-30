@@ -92,7 +92,7 @@ import importlib.metadata
 
 # Import API and main features but no implementation
 from byotrack import fiji, icy, video
-from byotrack._env import NUMBA_CACHE, ZSTD_SEG
+from byotrack._env import NUMBA_CACHE, ZSTD_SEG, ZSTD_VIDEO
 from byotrack.api.detections.bbox_detections import BBoxDetections
 from byotrack.api.detections.detections import (
     Detections,
@@ -118,6 +118,7 @@ __version__ = importlib.metadata.version("byotrack")
 __all__ = [
     "NUMBA_CACHE",
     "ZSTD_SEG",
+    "ZSTD_VIDEO",
     "BBoxDetections",
     "BatchDetector",
     "BatchMultiStepTracker",

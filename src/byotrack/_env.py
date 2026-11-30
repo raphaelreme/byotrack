@@ -21,8 +21,11 @@ def parse_bool_from_env(key: str, *, default: bool) -> bool:
     return default
 
 
-# Compress segmentation mask in Detections to reduce RAM usage
+# Default for compressing segmentation mask in Detections to reduce RAM usage
 ZSTD_SEG = parse_bool_from_env("ZSTD_SEG", default=False)
+
+# Default for compressing cached video frames (byotrack.video.Caching) to reduce RAM/disk usage
+ZSTD_VIDEO = parse_bool_from_env("ZSTD_VIDEO", default=False)
 
 # Cache numba compilation to improve future runtime
 NUMBA_CACHE = parse_bool_from_env("NUMBA_CACHE", default=True)

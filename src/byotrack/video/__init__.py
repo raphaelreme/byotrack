@@ -4,6 +4,7 @@ Provide a Video class that reads video from disk. It implements slicing and iter
 Multiple preprocessors can be added to the video to modify (crop, normalize, register, ...) the frames at reading time.
 """
 
+from byotrack.video.caching import Caching, DiskCaching, RAMCaching
 from byotrack.video.preprocessor.channel_projection import ChannelProjection
 from byotrack.video.preprocessor.normalizer import IntensityNormalizer
 from byotrack.video.preprocessor.preprocessor import VideoPreprocessor
@@ -18,11 +19,14 @@ from byotrack.video.video import Video, VideoTransformConfig, video_dtype, video
 
 __all__ = [
     "ArrayVideoReader",
+    "Caching",
     "ChannelProjection",
+    "DiskCaching",
     "FrameSlicer",
     "IntensityNormalizer",
     "LocalMeanDownscaler",
     "OpenCVVideoReader",
+    "RAMCaching",
     "Registrator",
     "SpatialProjection",
     "TemporalEqualizer",
