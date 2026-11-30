@@ -90,12 +90,12 @@ class TemporalEqualizer(preprocessor.VideoPreprocessor):
                     video[:: self.frame_step], desc="IntensityTemporalEqualization - Computing quantiles..."
                 )
             ]
-        ).astype(np.float32, copy=False)
+        ).astype(np.float64, copy=False)
 
         self.tps.fit(
-            torch.tensor(frame_ids, dtype=torch.float32)[:: self.frame_step], torch.from_numpy(self._quantiles)
+            torch.tensor(frame_ids, dtype=torch.float64)[:: self.frame_step], torch.from_numpy(self._quantiles)
         )
-        self._ratios = self.tps.transform(torch.arange(0, max(frame_ids) + 1, dtype=torch.float32)).numpy()
+        self._ratios = self.tps.transform(torch.arange(0, max(frame_ids) + 1, dtype=torch.float64)).float().numpy()
 
         return self
 
