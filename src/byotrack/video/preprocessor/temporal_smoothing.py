@@ -124,7 +124,7 @@ class TemporalGaussianSmoothing(preprocessor.VideoPreprocessor):
             return frame
 
         if self.video is None:
-            raise ValueError("VideoPreprocessor is not initialized.")
+            raise RuntimeError("VideoPreprocessor is not initialized yet.")
 
         # Reader mode reads neighbors by reader coordinate; sliced/raw modes by output position.
         center = frame_id if self.on_reader and isinstance(self.video, byotrack.Video) else self._index_of[frame_id]

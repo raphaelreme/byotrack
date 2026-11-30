@@ -34,7 +34,7 @@ class VideoPreprocessor(ABC):
     @property
     def shape(self) -> tuple[int, ...]:  # noqa: D102
         if self._shape is None:
-            raise RuntimeError("VideoPreprocessor is not initialized yet.")
+            raise RuntimeError("VideoPreprocessor is not initialized.")
 
         return self._shape
 

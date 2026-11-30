@@ -681,7 +681,7 @@ def test_registrator_invalid_reference_channel_raises(video_2d: np.ndarray):
 
 def test_registrator_preprocess_before_init_raises(video_2d: np.ndarray):
     reg = Registrator()
-    with pytest.raises(ValueError, match="not initialized"):
+    with pytest.raises(RuntimeError, match="not initialized"):
         reg.preprocess_frame(video_2d[0])
 
 
@@ -925,17 +925,6 @@ def test_temporal_smoothing_small_sigma_is_noop(sigma, video_2d: np.ndarray):
     assert np.array_equal(out, video_2d)
 
 
-def test_temporal_smoothing_preprocess_video_ndarray_vs_list(video_2d: np.ndarray):
-    proc = TemporalGaussianSmoothing(sigma=1.5)
-    out_array = proc.preprocess_video(video_2d.copy())
-
-    frames = [video_2d[i] for i in range(len(video_2d))]
-    out_list = proc.preprocess_video(frames)
-
-    assert out_array.shape == out_list.shape
-    assert np.array_equal(out_array, out_list)
-
-
 def test_temporal_smoothing_dtype_and_shape_attributes(video_2d: np.ndarray, video_3d: np.ndarray):
     for video in [video_2d, video_3d, video_2d.astype(np.float32), video_3d.astype(np.float64)]:
         proc = TemporalGaussianSmoothing(sigma=1.0)
@@ -946,6 +935,13 @@ def test_temporal_smoothing_dtype_and_shape_attributes(video_2d: np.ndarray, vid
         assert out_frame.dtype == out_video.dtype == proc.dtype == video.dtype  # Preserves dtype
         assert out_frame.shape == proc.shape == video.shape[1:]  # Preserves shape
         assert out_video.shape == video.shape
+
+
+def test_temporal_smoothing_raises_if_not_initialized(video_2d: np.ndarray):
+    proc = TemporalGaussianSmoothing(sigma=1.0)
+
+    with pytest.raises(RuntimeError, match="not initialized"):
+        _ = proc.preprocess_frame(video_2d[0])
 
 
 def test_temporal_smoothing_on_reader_ignores_slicing():

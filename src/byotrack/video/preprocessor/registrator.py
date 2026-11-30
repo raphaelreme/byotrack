@@ -104,7 +104,7 @@ class Registrator(preprocessor.VideoPreprocessor):
     @override
     def preprocess_frame(self, frame: np.ndarray, frame_id=0) -> np.ndarray:
         if self.reference_frame is None:
-            raise ValueError("VideoPreprocessor is not initialized.")
+            raise RuntimeError("VideoPreprocessor is not initialized.")
 
         shift = skimage.registration.phase_cross_correlation(
             self.reference_frame[..., self.reference_channel],
