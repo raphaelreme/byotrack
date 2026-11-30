@@ -155,6 +155,59 @@ class Video(Sequence[np.ndarray]):
 
         return self
 
+    def pop_preprocessor(self) -> Video:
+        """Remove the last added preprocessor (in place).
+
+        Reverts the effect of the last `add_preprocessor` call. As preprocessors are applied
+        sequentially, this drops the last one in `_preprocessors`.
+
+        Note: Spatial slicing is implemented as a `FrameSlicer` preprocessor, so this may undo the
+            latest spatial slicing. This may change the shape or dtype of the Video.
+
+        Raises:
+            IndexError: If the video has no preprocessor to remove.
+
+        Returns:
+            byotrack.Video: self
+        """
+        self._preprocessors.pop()
+
+        return self
+
+    def clear_preprocessors(self) -> Video:
+        """Remove all preprocessors (in place).
+
+        Resets the whole preprocessing pipeline (normalization, projection, spatial slicing, ...),
+        so the video yields raw frames from the underlying reader again.
+
+        Note: Spatial slicing is implemented as a `FrameSlicer` preprocessor, so it is removed too.
+            Temporal slicing is stored separately and is kept (use `clear_temporal_slicing` to reset
+            it). This may change the shape or dtype of the Video.
+
+        Returns:
+            byotrack.Video: self
+        """
+        self._preprocessors.clear()
+
+        return self
+
+    def clear_temporal_slicing(self) -> Video:
+        """Reset temporal slicing (in place).
+
+        Restores access to the full temporal range of the underlying reader, undoing any temporal
+        slicing (e.g. `video[10:50:3]`).
+
+        Note: Preprocessors are kept (use `clear_preprocessors` to remove them). They were
+            initialized on the previously sliced frames, so their computed state (e.g. normalization
+            quantiles, temporal equalization ratios) is not refreshed for the restored frames.
+
+        Returns:
+            byotrack.Video: self
+        """
+        self._temporal_slice = slice(None)
+
+        return self
+
     def normalize(
         self,
         q_min: float = 0.0,

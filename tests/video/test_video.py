@@ -523,6 +523,91 @@ def test_video_add_preprocessor_sequential_order(video_3d: np.ndarray):
     assert norm.maxi.shape == (1,)  # norm only sees a single channel as it is after ChannelProjection
 
 
+## pop_preprocessor & clear_preprocessors
+
+
+def test_video_pop_preprocessor_empty_raises(video_2d: np.ndarray):
+    video = byotrack.Video(video_2d)
+    with pytest.raises(IndexError):
+        video.pop_preprocessor()
+
+
+def test_video_pop_preprocessor_updates_shape(video_2d: np.ndarray):
+    video = byotrack.Video(video_2d)
+    video.add_preprocessor(byotrack.video.ChannelProjection("mean"))
+    assert video.shape == (10, 20, 30, 1)
+    assert video.dtype == video_2d.dtype  # Type is not changed by ChannelProjection
+
+    video.pop_preprocessor()
+
+    assert video.shape == video_2d.shape
+    assert video.dtype == video_2d.dtype
+
+
+def test_video_pop_preprocessor_updates_dtype(video_3d: np.ndarray):
+    video = byotrack.Video(video_3d)
+    video.add_preprocessor(byotrack.video.IntensityNormalizer(0.0, 1.0))
+    assert video.dtype == np.float32
+    assert video.shape == video_3d.shape  # Shape is not changed by Normalizer
+
+    video.pop_preprocessor()
+
+    assert video.shape == video_3d.shape
+    assert video.dtype == video_3d.dtype
+
+
+def test_video_add_pop_preprocessor_round_trip_chaining(video_3d: np.ndarray):
+    video = byotrack.Video(video_3d)
+    video.add_preprocessor(byotrack.video.ChannelProjection("mean")).add_preprocessor(
+        byotrack.video.IntensityNormalizer(0.0, 1.0)
+    )
+
+    video.pop_preprocessor()
+
+    assert len(video._preprocessors) == 1
+    assert isinstance(video._preprocessors[0], byotrack.video.ChannelProjection)
+
+    video.pop_preprocessor()
+    assert len(video._preprocessors) == 0
+
+    video.add_preprocessor(byotrack.video.ChannelProjection("mean")).add_preprocessor(
+        byotrack.video.IntensityNormalizer(0.0, 1.0)
+    )
+    video.pop_preprocessor().pop_preprocessor()
+
+    assert len(video._preprocessors) == 0
+
+
+def test_video_clear_preprocessors_reset_shape_and_dtype(video_3d: np.ndarray):
+    video = byotrack.Video(video_3d)
+    video.add_preprocessor(byotrack.video.ChannelProjection("mean")).add_preprocessor(
+        byotrack.video.IntensityNormalizer(0.0, 1.0)
+    )
+
+    assert video.dtype == np.float32  # Normalization
+    assert video.shape == (8, 5, 20, 30, 1)  # Channel projection
+
+    video.clear_preprocessors()
+
+    # Back to normal
+    assert video.dtype == np.uint8
+    assert video.shape == (8, 5, 20, 30, 2)
+
+
+# clear_temporal_slicing
+
+
+def test_video_clear_temporal_slicing_reset_time(video_2d: np.ndarray):
+    video = byotrack.Video(video_2d)
+    video = video[::2]
+
+    assert video.shape == (5, 20, 30, 3)
+
+    video.clear_temporal_slicing()
+
+    assert video.shape == (10, 20, 30, 3)
+
+
 ## Normalize
 
 
