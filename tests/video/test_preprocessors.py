@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import scipy.ndimage as ndi
 
+import byotrack
 from byotrack.video.preprocessor.channel_projection import ChannelProjection
 from byotrack.video.preprocessor.normalizer import IntensityNormalizer
 from byotrack.video.preprocessor.preprocessor import VideoPreprocessor
@@ -14,6 +15,7 @@ from byotrack.video.preprocessor.registrator import Registrator
 from byotrack.video.preprocessor.slicer import FrameSlicer
 from byotrack.video.preprocessor.spatial_projection import SpatialProjection
 from byotrack.video.preprocessor.temporal_equalization import TemporalEqualizer
+from byotrack.video.preprocessor.temporal_smoothing import TemporalGaussianSmoothing
 from byotrack.video.preprocessor.zoom import LocalMeanDownscaler, Zoom
 
 if sys.version_info < (3, 12):
@@ -867,3 +869,115 @@ def test_local_mean_dtype_and_shape_attributes(video_2d: np.ndarray, video_3d: n
         assert out_video.shape[1:-1] == tuple(math.ceil(shape / 2) for shape in video.shape[1:-1])
         assert out_video.shape[0] == video.shape[0]
         assert out_video.shape[-1] == video.shape[-1]
+
+
+## Temporal gaussian smoothing
+
+
+def _gaussian_smooth_reference(video: np.ndarray, sigma: float, truncate: float = 2.0) -> np.ndarray:
+    """Brute-force reference: truncated+renormalized Gaussian average along the temporal axis."""
+    length = video.shape[0]
+    half_size = round(truncate * sigma)
+    if half_size < 1:
+        return video.copy()
+
+    out = np.empty_like(video)
+    for center in range(length):
+        indices = list(range(max(0, center - half_size), min(length, center + half_size + 1)))
+        weights = np.exp(-0.5 * ((center - np.array(indices)) / sigma) ** 2)
+        weights /= weights.sum()
+        window = video[indices].astype(np.float64)
+        acc = (weights[(slice(None), *(None,) * (video.ndim - 1))] * window).sum(axis=0)
+        out[center] = acc.astype(video.dtype)
+
+    return out
+
+
+def test_temporal_smoothing_matches_reference_ndarray():
+    rng = np.random.default_rng(0)
+    video = (rng.random((12, 6, 8, 2)) * 100).astype(np.float32)
+
+    proc = TemporalGaussianSmoothing(sigma=1.5)
+    out = proc.preprocess_video(video.copy())
+
+    assert out.shape == video.shape
+    assert np.allclose(out, _gaussian_smooth_reference(video, sigma=1.5), atol=1e-3)
+
+
+def test_temporal_smoothing_includes_last_frame():
+    # Regression for the off-by-one: the last frame (and its own value) must be part of its window.
+    video = np.zeros((8, 4, 5, 1), dtype=np.float32)
+    video[-1] = 100.0
+
+    proc = TemporalGaussianSmoothing(sigma=1.0)
+    out = proc.preprocess_video(video.copy())
+
+    assert out[-1].max() > 0  # Old code dropped the last frame -> 0 everywhere
+    assert np.allclose(out, _gaussian_smooth_reference(video, sigma=1.0), atol=1e-3)
+
+
+@pytest.mark.parametrize("sigma", [0.1, 0.0, -1.0])
+def test_temporal_smoothing_small_sigma_is_noop(sigma, video_2d: np.ndarray):
+    # round(3 * sigma) < 1 -> no smoothing (also covers non-positive sigma as a harmless no-op)
+    proc = TemporalGaussianSmoothing(sigma=sigma)
+    out = proc.preprocess_video(video_2d.copy())
+
+    assert np.array_equal(out, video_2d)
+
+
+def test_temporal_smoothing_preprocess_video_ndarray_vs_list(video_2d: np.ndarray):
+    proc = TemporalGaussianSmoothing(sigma=1.5)
+    out_array = proc.preprocess_video(video_2d.copy())
+
+    frames = [video_2d[i] for i in range(len(video_2d))]
+    out_list = proc.preprocess_video(frames)
+
+    assert out_array.shape == out_list.shape
+    assert np.array_equal(out_array, out_list)
+
+
+def test_temporal_smoothing_dtype_and_shape_attributes(video_2d: np.ndarray, video_3d: np.ndarray):
+    for video in [video_2d, video_3d, video_2d.astype(np.float32), video_3d.astype(np.float64)]:
+        proc = TemporalGaussianSmoothing(sigma=1.0)
+        proc.initialize(video)
+        out_frame = proc.preprocess_frame(video[0].copy(), 0)
+        out_video = proc.preprocess_video(video.copy())
+
+        assert out_frame.dtype == out_video.dtype == proc.dtype == video.dtype  # Preserves dtype
+        assert out_frame.shape == proc.shape == video.shape[1:]  # Preserves shape
+        assert out_video.shape == video.shape
+
+
+def test_temporal_smoothing_on_reader_ignores_slicing():
+    # Frame t is the constant image `t`, so smoothed values are easy to reason about.
+    arr = np.arange(40, dtype=np.float32)[:, None, None, None] * np.ones((40, 4, 5, 1), np.float32)
+    step = 2
+
+    sub = byotrack.Video(arr)[::step].add_preprocessor(TemporalGaussianSmoothing(sigma=1.5, on_reader=True))
+
+    # Reader mode: neighbors are adjacent reader frames, centered on reader coord k * step.
+    full_ref = _gaussian_smooth_reference(arr, sigma=1.5)
+    for k in range(len(sub)):
+        assert np.allclose(sub[k], full_ref[k * step], atol=1e-3)
+
+
+def test_temporal_smoothing_sliced_mode_uses_sampled_frames():
+    arr = np.arange(40, dtype=np.float32)[:, None, None, None] * np.ones((40, 4, 5, 1), np.float32)
+    step = 2
+
+    sub = byotrack.Video(arr)[::step].add_preprocessor(TemporalGaussianSmoothing(sigma=1.5, on_reader=False))
+
+    # Sliced mode: neighbors are the sampled frames (arr[::step]), centered on output position k.
+    sliced_ref = _gaussian_smooth_reference(arr[::step], sigma=1.5)
+    for k in range(len(sub)):
+        assert np.allclose(sub[k], sliced_ref[k], atol=1e-3)
+
+
+def test_temporal_smoothing_does_not_mutate_original_video():
+    arr = np.arange(20, dtype=np.float32)[:, None, None, None] * np.ones((20, 3, 3, 1), np.float32)
+    sub = byotrack.Video(arr)[::2]
+
+    sub.add_preprocessor(TemporalGaussianSmoothing(sigma=1.0, on_reader=True))
+
+    # The preprocessor clears the temporal slice on its own copy, not on the user's video.
+    assert len(sub) == 10

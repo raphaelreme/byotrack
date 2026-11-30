@@ -11,6 +11,7 @@ from byotrack.video.preprocessor.registrator import Registrator
 from byotrack.video.preprocessor.slicer import FrameSlicer
 from byotrack.video.preprocessor.spatial_projection import SpatialProjection
 from byotrack.video.preprocessor.temporal_equalization import TemporalEqualizer
+from byotrack.video.preprocessor.temporal_smoothing import TemporalGaussianSmoothing
 from byotrack.video.preprocessor.zoom import LocalMeanDownscaler, Zoom
 from byotrack.video.reader import ArrayVideoReader, OpenCVVideoReader, TiffVideoReader, VideoReader
 from byotrack.video.video import Video, VideoTransformConfig, video_dtype, video_length, video_shape
@@ -25,6 +26,7 @@ __all__ = [
     "Registrator",
     "SpatialProjection",
     "TemporalEqualizer",
+    "TemporalGaussianSmoothing",
     "TiffVideoReader",
     "Video",
     "VideoPreprocessor",

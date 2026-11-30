@@ -31,4 +31,6 @@ Video Preprocessors
 
 .. automodule:: byotrack.video.preprocessor.temporal_equalization
 
+.. automodule:: byotrack.video.preprocessor.temporal_smoothing
+
 .. automodule:: byotrack.video.preprocessor.zoom
