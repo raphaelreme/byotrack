@@ -10,7 +10,7 @@ import scipy.ndimage as ndi
 import byotrack
 from byotrack.video.preprocessor.channel_projection import ChannelProjection
 from byotrack.video.preprocessor.dtype import ToDtype, ToFloat32, ToUint8, ToUint16
-from byotrack.video.preprocessor.normalizer import IntensityNormalizer
+from byotrack.video.preprocessor.normalizer import IntensityNormalizer, first_frames_sampler, regular_sampler
 from byotrack.video.preprocessor.preprocessor import VideoPreprocessor
 from byotrack.video.preprocessor.registrator import Registrator
 from byotrack.video.preprocessor.slicer import FrameSlicer
@@ -191,15 +191,15 @@ def test_normalizer_smooth_clip_output_range(video_2d: np.ndarray):
 
 
 def test_normalizer_compute_stats_on_limits_frames():
-    # Use only 2 frames for stats; the 3rd frame has extreme values
+    # Use only the 2 first frames for stats; the later frames have extreme values
     video = np.zeros((5, 10, 10, 1), dtype=np.uint8)
     video[:2] = 100
     video[:2, 0] = 80
     video[2:] = 255
-    norm = IntensityNormalizer(q_min=0.0, q_max=1.0, compute_stats_on=2)
+    norm = IntensityNormalizer(q_min=0.0, q_max=1.0, compute_stats_on=2, frame_sampler=first_frames_sampler)
     norm.initialize(video)
 
-    # mini and maxi should reflect only the first 2 frames (all 100)
+    # mini and maxi should reflect only the 2 first frames
     assert norm.mini[0] == 80
     assert norm.maxi[0] == 100
 
@@ -272,6 +272,60 @@ def test_normalizer_dtype_and_shape_attributes(video_2d: np.ndarray, video_3d: n
 
         assert out_video.min() >= 0.0
         assert out_video.max() <= 1.0
+
+
+def test_normalizer_first_frames_sampler_ignores_later_frames():
+    # First frames span 50..100, later frames are much brighter (200)
+    video = np.full((10, 10, 10, 1), 100, dtype=np.uint8)
+    video[:5, 0] = 50
+    video[5:] = 200
+
+    norm = IntensityNormalizer(q_min=0.0, q_max=1.0, compute_stats_on=5, frame_sampler=first_frames_sampler)
+    norm.initialize(video)
+
+    # Only the 5 first frames feed the stats -> the brighter later frames are ignored
+    assert norm.mini[0] == 50
+    assert norm.maxi[0] == 100
+
+    # A brighter later frame is therefore clipped to 1
+    assert (norm.preprocess_frame(video[-1].copy()) == 1).all()
+
+
+def test_normalizer_default_regular_sampler_samples_across_time():
+    video = np.full((10, 10, 10, 1), 100, dtype=np.uint8)
+    video[:5, 0] = 50
+    video[5:] = 200
+
+    # By default, the normalizer samples regularly over the whole time interval
+    norm = IntensityNormalizer(q_min=0.0, q_max=1.0, compute_stats_on=5)
+    norm.initialize(video)
+
+    assert norm.frame_sampler is regular_sampler
+    assert norm.mini[0] == 50
+    # The default sampler reaches the bright second half (unlike first_frames_sampler)
+    assert norm.maxi[0] == 200
+
+
+def test_normalizer_custom_frame_sampler():
+    video = np.full((10, 10, 10, 1), 100, dtype=np.uint8)
+    video[7] = 10  # a single dark frame in the second half
+    video[7, 0] = 0
+
+    received = {}
+
+    def last_frames_sampler(v, n):
+        # Custom sampler: keep the n last frames
+        received["n"] = n
+        return np.asarray(v[-n:])
+
+    norm = IntensityNormalizer(q_min=0.0, q_max=1.0, compute_stats_on=4, frame_sampler=last_frames_sampler)
+    norm.initialize(video)
+
+    # The sampler is called with `compute_stats_on` as its frame budget
+    assert received["n"] == 4
+    # The 4 last frames (6, 7, 8, 9) include the dark frame -> stats reflect it
+    assert norm.mini[0] == 0
+    assert norm.maxi[0] == 100
 
 
 ## Intensity temporal equalization

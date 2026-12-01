@@ -8,7 +8,7 @@ import numpy as np
 from byotrack.video.preprocessor import preprocessor
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 if sys.version_info < (3, 12):
     from typing_extensions import override
@@ -16,11 +16,25 @@ else:
     from typing import override
 
 
+def first_frames_sampler(video: Sequence[np.ndarray] | np.ndarray, n: int) -> np.ndarray:
+    """Sample the n first frames."""
+    return np.asarray(video[:n])
+
+
+def regular_sampler(video: Sequence[np.ndarray] | np.ndarray, n: int) -> np.ndarray:
+    """Sample roughly n frames equally spaced in time."""
+    # We could also use:
+    # >> t = np.linspace(0, len(video) - 1, n)
+    # >> t = np.unique(t.round().astype(np.uint16))
+    step = max(1, round(len(video) / n))
+    return np.asarray(video[::step])
+
+
 class IntensityNormalizer(preprocessor.VideoPreprocessor):
     """Normalize each channel intensity into [0, 1] and optionally apply Gamma correction.
 
     `mini` and `maxi` values are computed using quantile of the video to improve stability.
-    The quantiles are computed using only the first `compute_stats_on` frames.
+    The quantiles are computed using only on `compute_stats_on` frames sampled from `frame_sampler`.
 
     Frame shape is preserved, but dtype is changed to float32.
 
@@ -46,11 +60,20 @@ class IntensityNormalizer(preprocessor.VideoPreprocessor):
         compute_stats_on (int): Max number of frames to compute stats on.
             It prevents heavy computations that may occur on large videos.
             Default: 50
+        frame_sampler (Callable[[Sequence[np.ndarray] | np.ndarray, int], np.ndarray]): Selects
+            the frames on which to compute the video stats.
+            Default: `regular_sampler`.
 
     """
 
     def __init__(
-        self, q_min: float, q_max: float, gamma: float = 1.0, smooth_clip: float = 0, compute_stats_on: int = 50
+        self,
+        q_min: float,
+        q_max: float,
+        gamma: float = 1.0,
+        smooth_clip: float = 0,
+        compute_stats_on: int = 50,
+        frame_sampler: Callable[[Sequence[np.ndarray] | np.ndarray, int], np.ndarray] | None = None,
     ) -> None:
         super().__init__()
         self._dtype = np.dtype(np.float32)
@@ -63,6 +86,7 @@ class IntensityNormalizer(preprocessor.VideoPreprocessor):
         self.smooth_clip = smooth_clip
         self.max = np.array([1.0])
         self.compute_stats_on = compute_stats_on
+        self.frame_sampler = regular_sampler if frame_sampler is None else frame_sampler
 
     @override
     def initialize(
@@ -85,7 +109,7 @@ class IntensityNormalizer(preprocessor.VideoPreprocessor):
 
         self._dtype = np.dtype(np.float32)  # Change the dtype of the video
 
-        frames = np.asarray(video[: self.compute_stats_on])
+        frames = self.frame_sampler(video, self.compute_stats_on)
 
         axis = tuple(range(frames.ndim - 1))
         frames = frames[: self.compute_stats_on]

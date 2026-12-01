@@ -13,6 +13,7 @@ from byotrack.video.caching import Caching
 from byotrack.video.reader import ArrayVideoReader, VideoReader, slice_length
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from types import EllipsisType
 
     from byotrack.video import VideoPreprocessor
@@ -216,6 +217,7 @@ class Video(Sequence[np.ndarray]):
         gamma: float = 1.0,
         smooth_clip: float = 0,
         compute_stats_on: int = 50,
+        frame_sampler: Callable[[Sequence[np.ndarray] | np.ndarray, int], np.ndarray] | None = None,
     ) -> Video:
         """Normalize each channel of the video into [0, 1].
 
@@ -237,6 +239,9 @@ class Video(Sequence[np.ndarray]):
             compute_stats_on (int): Max number of frames to compute stats on.
                 It prevents heavy computations that may occur on large videos.
                 Default: 50
+            frame_sampler (Callable[[Sequence[np.ndarray] | np.ndarray, int], np.ndarray]): Selects
+                the frames on which to compute the video stats.
+                Default: None (`regular_sampler`).
 
         Returns:
             byotrack.Video: the normalized video
@@ -247,7 +252,9 @@ class Video(Sequence[np.ndarray]):
                     "The video is already normalized. Consider removing this second normalization.", stacklevel=2
                 )
 
-        return self._copy().add_preprocessor(IntensityNormalizer(q_min, q_max, gamma, smooth_clip, compute_stats_on))
+        return self._copy().add_preprocessor(
+            IntensityNormalizer(q_min, q_max, gamma, smooth_clip, compute_stats_on, frame_sampler)
+        )
 
     def rescale(
         self,
