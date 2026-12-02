@@ -5,6 +5,80 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-01
+
+### Added
+
+- Video frame caching: new `Caching` passthrough preprocessor (with
+  `RAMCaching` and `DiskCaching` backends), exposed as
+  `byotrack.video.Caching` / `RAMCaching` / `DiskCaching`. A cache stores the
+  frames flowing through it (the output of every preprocessor placed before
+  it), so subsequent reads skip both the raw read and the upstream pipeline.
+  It can be placed anywhere in the stack; preprocessors added after a cache
+  keep running on the cached frame. Both backends support optional lossless
+  ZSTD compression (`compress`, `level`); `DiskCaching` stores frames in an
+  auto-cleaned temporary folder.
+- New `ZSTD_VIDEO` environment variable / `byotrack.ZSTD_VIDEO` flag,
+  controlling the default compression of cached video frames (defaults to
+  `False`).
+- DType conversion preprocessors: `ToDtype` and the `ToUint8`, `ToUint16`,
+  `ToFloat32` shortcuts, backed by a `convert_dtype` helper. They convert
+  frames between integer/float dtypes, rescaling intensities by the dtype
+  ranges following the usual unit-range convention (with `scale` and
+  `source_range` options). Useful before a `Caching` to store compact,
+  well-compressing frames.
+- `TemporalGaussianSmoothing` preprocessor: fuse neighboring frames in time
+  with a Gaussian kernel to increase the SNR (e.g. to recover a longer
+  effective exposure when temporally subsampling a high-frame-rate video).
+  The `on_reader` flag selects whether the temporal window is expressed in
+  underlying-reader or output (sliced) frame units.
+- `Video` pipeline management: `pop_preprocessor` (remove the last added
+  preprocessor), `clear_preprocessors` (reset the whole preprocessing stack,
+  keeping temporal slicing) and `clear_temporal_slicing` (reset temporal
+  slicing, keeping preprocessors).
+- `IntensityNormalizer` (and `Video.normalize`) gained a `frame_sampler`
+  argument to control which frames the normalization stats are computed on,
+  with `regular_sampler` and `first_frames_sampler` helpers.
+- `Video.save`: write a video to a TIFF file streaming one frame at a time,
+  so arbitrarily long videos (2D or 3D) can be saved without ever holding the
+  whole video in memory. Defaults to an OME-TIFF (BigTIFF above 4 GB) -- a
+  well-specified, portable format valid at any size, with hyperstack axes
+  preserved. `compression` (e.g. `"zlib"`) streams a compressed, recognized
+  ImageJ hyperstack instead (capped at 4 GB of compressed data; on overflow a
+  clear error asks for `bigtiff=True`, a BigTIFF ImageJ hyperstack with no
+  limit), and `imagej=True` opts into a native ImageJ hyperstack for the
+  uncompressed path. Extra arguments are forwarded to the underlying tifffile
+  writer. Backed by a reusable `byotrack.video.save_frames_to_tiff` helper.
+
+### Changed
+
+- `byotrack.fiji.save_detections` now streams the segmentation masks frame by
+  frame (no longer builds the whole stack in memory) and compresses by default
+  (`compression="zlib"`), dramatically shrinking sparse masks while still
+  producing a recognized ImageJ hyperstack (axes, including the 3D T/Z split,
+  preserved) that Fiji/TrackMate open correctly. Pass `compression=None` for an
+  uncompressed OME-TIFF (or `imagej=True`) hyperstack, or `bigtiff=True` for a
+  BigTIFF ImageJ hyperstack above the 4 GB compressed limit.
+- `IntensityNormalizer` now samples the stats frames regularly along the
+  temporal axis by default (`regular_sampler`) instead of using the first
+  `compute_stats_on` frames. This changes the computed normalization
+  statistics (and therefore the output) on videos whose intensity varies over
+  time; pass `frame_sampler=first_frames_sampler` to restore the old behavior.
+- `VideoPreprocessor.initialize` now returns `self` (was `None`), to allow
+  chaining.
+- `TemporalEqualizer` now computes its temporal equalization in float64
+  (was float32), avoiding large floating-point errors on long videos.
+- Accessing an uninitialized preprocessor now raises `RuntimeError` instead of
+  `ValueError` (`Registrator`, `TemporalGaussianSmoothing`), matching the base
+  `VideoPreprocessor`.
+
+### Fixed:
+
+- `TiffVideoReader` (and `FrameTiffLoader`) now memory-map series whose image
+  data is stored contiguously. This makes byotrack able to reload large ImageJ
+  hyperstacks (> 4 GB, stored as a single IFD) that previously failed to load,
+  and speeds up reading of any contiguous TIFF.
+
 ## [2.0.8] - 2026-11-10
 
 ### Deprecated
