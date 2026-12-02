@@ -165,3 +165,6 @@ exclude_also = [
 [tool.typos.default.extend-words]
 Tung = "Tung"
 fpr = "fpr"
+ome = "ome"
+OME = "OME"
+Ome = "Ome"

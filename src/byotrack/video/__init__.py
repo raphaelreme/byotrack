@@ -17,6 +17,7 @@ from byotrack.video.preprocessor.temporal_smoothing import TemporalGaussianSmoot
 from byotrack.video.preprocessor.zoom import LocalMeanDownscaler, Zoom
 from byotrack.video.reader import ArrayVideoReader, OpenCVVideoReader, TiffVideoReader, VideoReader
 from byotrack.video.video import Video, VideoTransformConfig, video_dtype, video_length, video_shape
+from byotrack.video.writer import save_frames_to_tiff
 
 __all__ = [
     "ArrayVideoReader",
@@ -42,6 +43,7 @@ __all__ = [
     "VideoReader",
     "VideoTransformConfig",
     "Zoom",
+    "save_frames_to_tiff",
     "video_dtype",
     "video_length",
     "video_shape",

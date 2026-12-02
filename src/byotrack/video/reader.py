@@ -3,7 +3,7 @@ from __future__ import annotations
 import pathlib
 import sys
 import warnings
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import cv2  # type: ignore[import-untyped]
 import numpy as np
@@ -31,6 +31,38 @@ def slice_length(slice_: slice, shape: int) -> int:
     """Compute the number of element in a slice."""
     start, stop, step = slice_.indices(shape)
     return max((stop - start - (step > 0) + (step < 0)) // step + 1, 0)
+
+
+def memmap_if_contiguous(path: str | os.PathLike, series: tifffile.TiffPageSeries, level: int = 0) -> np.memmap | None:
+    """Memory-map a series whose image data is stored contiguously.
+
+    This is the case for e.g. an ImageJ hyperstack larger than 4 GB, which tifffile stores as a
+    single IFD with every frame contiguous after it. Indexing such a series page by page
+    (``series[i]``) then fails, so frames are sliced lazily from the memory-map instead (which
+    also avoids loading the whole stack and speeds up any contiguous TIFF).
+
+    Args:
+        path (str | os.PathLike): Path to the TIFF file.
+        series (tifffile.TiffPageSeries): The series to map (``tiff.series[0].levels[level]``).
+        level (int): Resolution level to map. Default: 0.
+
+    Returns:
+        np.memmap | None: A read-only memory-map of shape ``series.shape``, or None when the data
+            is not memory-mappable (compressed, tiled, non-native byte order, ...).
+
+    """
+    if series.dataoffset is None:  # Not stored contiguously: keep the per-page reading.
+        return None
+
+    try:
+        memory_map = tifffile.memmap(path, series=0, level=level, mode="r")
+    except (ValueError, OSError):  # E.g. non-native byte order
+        return None
+
+    if memory_map.shape != series.shape:  # memmap may squeeze differently than the series
+        memory_map = cast("np.memmap", memory_map.reshape(series.shape))
+
+    return memory_map
 
 
 class MetaVideoReader(type):
@@ -464,6 +496,9 @@ class TiffVideoReader(VideoReader):
 
         self.video = tifffile.TiffFile(path, **kwargs).series[0].levels[level]
         self.level = level
+        # Contiguous series (e.g. ImageJ hyperstack > 4 GB) cannot be read page by page: fall back
+        # to lazily slicing a memory-map. None otherwise (keep the per-page reading).
+        self._memmap = memmap_if_contiguous(path, self.video, level)
         self.ax_slice = ax_slice if ax_slice is not None else {}
         self._page_dim = len(self.video.keyframe.axes)
         self.in_axes = self._extract_axes(axes)
@@ -562,8 +597,13 @@ class TiffVideoReader(VideoReader):
     def _load(self):
         temporal_axis = self.in_axes["T"]
 
+        if self._memmap is not None:  # Contiguous series: slice the current frame from the memmap.
+            index = tuple(self.frame_id if axis == "T" else self.ax_slice.get(axis, slice(None)) for axis in self.axes)
+            self._current[...] = self._memmap[index]
+            return
+
         true_shape = self.video.shape
-        slices = tuple(slice(None) if axis not in self.ax_slice else self.ax_slice[axis] for axis in self.axes)
+        slices = tuple(self.ax_slice.get(axis, slice(None)) for axis in self.axes)
 
         # Compute stride and offset for the out of page dimensions
         strides = np.cumprod((1, *true_shape[-self._page_dim - 1 : 0 : -1]))[::-1]
@@ -581,6 +621,9 @@ class TiffVideoReader(VideoReader):
     @override
     def release(self) -> None:
         super().release()
+        if self._memmap is not None:
+            self._memmap._mmap.close()  # type: ignore[attr-defined]  # noqa: SLF001
+            self._memmap = None
         self.video.parent.close()
 
     @override
@@ -708,7 +751,8 @@ class FrameTiffLoader:
                 slice(None) if axis not in self.ax_slice else self.ax_slice[axis]
                 for axis in (axis for axis, _ in sorted(axes.items(), key=lambda k_v: k_v[1]))
             )
-            output = self._read_slice(series, slices)
+            # Contiguous series (e.g. a 3D ImageJ stack > 4 GB) cannot be read page by page.
+            output = self._read_slice(series, slices, memmap_if_contiguous(path, series, self.level))
 
         # Permute axes into [Z]YXC
         output = output.transpose(tuple(axes[axis] for axis in self.out_axes if axis in axes))
@@ -719,8 +763,13 @@ class FrameTiffLoader:
         return output
 
     @staticmethod
-    def _read_slice(series: tifffile.TiffPageSeries, slices: tuple[slice, ...]) -> np.ndarray:
+    def _read_slice(
+        series: tifffile.TiffPageSeries, slices: tuple[slice, ...], memory_map: np.memmap | None = None
+    ) -> np.ndarray:
         """Read the series using the given slice."""
+        if memory_map is not None:  # Contiguous series: slice straight from the memory-map.
+            return np.asarray(memory_map[slices])
+
         page_dim = len(series.keyframe.axes)
 
         true_shape = series.shape

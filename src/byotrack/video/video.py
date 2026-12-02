@@ -11,6 +11,7 @@ import numpy as np
 from byotrack.video import ChannelProjection, FrameSlicer, IntensityNormalizer, SpatialProjection, Zoom
 from byotrack.video.caching import Caching
 from byotrack.video.reader import ArrayVideoReader, VideoReader, slice_length
+from byotrack.video.writer import save_frames_to_tiff
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -545,6 +546,66 @@ class Video(Sequence[np.ndarray]):
             array[frame_id] = frame
 
         return array
+
+    def save(
+        self,
+        path: str | os.PathLike,
+        *,
+        imagej: bool | None = None,
+        ome: bool | None = None,
+        bigtiff: bool | None = None,
+        compression: str | int | None = None,
+        progress_bar: str | None = "Saving video to tiff...",
+        **kwargs: Any,
+    ) -> None:
+        """Save the video to a TIFF file, streaming one frame at a time.
+
+        Reads and preprocesses each frame lazily and writes it straight to disk, so the whole
+        video is never held in memory. This supports very long videos (where
+        `tifffile.imwrite(np.asarray(video))` would run out of memory), in 2D and 3D. The result
+        is reloadable with `byotrack.Video(path)`.
+
+        The format is selected automatically (and can be overridden):
+
+        * **No compression (default):** an OME-TIFF (BigTIFF above 4 GB) -- a well-specified,
+          portable format valid at any size, with the hyperstack axes (T, Z, C) preserved so the
+          file opens as a proper hyperstack in Fiji/napari. Pass ``imagej=True`` for a native
+          ImageJ hyperstack instead (byotrack reloads ImageJ files above 4 GB, but they are a
+          non-conformant single-IFD TIFF that only ImageJ-aware tools can open).
+        * **With compression (``compression=...``):** a compressed, streamed **ImageJ hyperstack**
+          (axes preserved; Fiji/TrackMate open it as a proper hyperstack). Useful for sparse data
+          (e.g. segmentation masks). Capped at 4 GB of compressed data; on overflow a clear error
+          asks for ``bigtiff=True`` (a BigTIFF ImageJ hyperstack, no size limit).
+
+        Safe video dtypes across all formats are ``uint8``, ``uint16``, ``int16`` and ``float32``. The
+        OME-TIFF path (the default, uncompressed) additionally supports ``uint32``, ``int8``/``int32``,
+        ``float64`` and ``complex64``; the ImageJ and compressed paths do not.
+
+        Args:
+            path (str | os.PathLike): Output ``.tif``/``.tiff`` path.
+            imagej (bool | None): Force the native ImageJ hyperstack format. Default: None (OME-TIFF).
+            ome (bool | None): Force/forbid the OME-TIFF format. Default: None (OME-TIFF).
+            bigtiff (bool | None): Force/forbid BigTIFF. Default: None (uncompressed: auto, BigTIFF
+                above 4 GB; compressed: ``bigtiff=True`` lifts the 4 GB cap with a BigTIFF ImageJ).
+            compression (str | int | None): Compression passed to tifffile (e.g. ``"zlib"``).
+                Default: None.
+            progress_bar (str | None): If a string, display a tqdm progress bar over the frames with
+                this description; if None, no progress bar. Default: ``"Saving video to tiff..."``.
+            **kwargs: Additional arguments forwarded to the underlying tifffile writer.
+
+        """
+        save_frames_to_tiff(
+            (self[t] for t in range(len(self))),
+            self.shape,
+            self.dtype,
+            path,
+            imagej=imagej,
+            ome=ome,
+            bigtiff=bigtiff,
+            compression=compression,
+            progress_bar=progress_bar,
+            **kwargs,
+        )
 
     def _copy(self) -> Video:
         """Create a shallow copy of the video."""
